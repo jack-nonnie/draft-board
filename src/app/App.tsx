@@ -10,7 +10,7 @@ import { Hero } from './components/Hero';
 import { HowItWorks } from './components/HowItWorks';
 import { Weeks } from './components/Weeks';
 import { useSimulation } from './hooks/useSimulation';
-import { loadOverrides, saveOverrides } from './overrides';
+import { loadOverrides, saveOverrides, shareUrl } from './overrides';
 
 type View = 'board' | 'weeks';
 type Mode = 'projected' | 'current';
@@ -94,7 +94,8 @@ export function App() {
   };
 
   const share = async () => {
-    await navigator.clipboard?.writeText(location.href).catch(() => undefined);
+    // Built from your picks, so the link is right whatever the address bar shows.
+    await navigator.clipboard?.writeText(shareUrl(calc.valid)).catch(() => undefined);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
@@ -180,7 +181,15 @@ export function App() {
         <button className={view === 'weeks' ? 'on' : ''} onClick={() => setView('weeks')}>
           Games by week
         </button>
-        <a className="tabs-help" href="#how">
+        <a
+          className="tabs-help"
+          href="#how"
+          onClick={(e) => {
+            // Scroll without replacing the #picks=… part of the address.
+            e.preventDefault();
+            document.getElementById('how')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+        >
           How it works
         </a>
       </nav>

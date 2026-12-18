@@ -23,13 +23,22 @@ export function decodeOverrides(s: string): Overrides {
 const storageKey = (season: number) => `draft-board:overrides:${season}`;
 
 export function loadOverrides(season: number): Overrides {
-  const hash = new URLSearchParams(location.hash.slice(1)).get('picks');
-  if (hash != null) return decodeOverrides(hash);
+  // Links carry picks as #picks=…; ?picks=… works too.
+  const fromUrl = new URLSearchParams(location.hash.slice(1)).get('picks') ?? new URLSearchParams(location.search).get('picks');
+  if (fromUrl != null) return decodeOverrides(fromUrl);
   try {
     return decodeOverrides(localStorage.getItem(storageKey(season)) ?? '');
   } catch {
     return {};
   }
+}
+
+/** A link that opens this exact scenario. */
+export function shareUrl(o: Overrides): string {
+  const url = new URL(location.origin + location.pathname);
+  const enc = encodeOverrides(o);
+  if (enc) url.hash = `picks=${enc}`;
+  return url.toString();
 }
 
 export function saveOverrides(season: number, o: Overrides) {
