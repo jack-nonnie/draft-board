@@ -1,5 +1,12 @@
 {
   "draftYear": 2027,
   "_comment": "First-round picks that have changed hands. Edit by hand after each trade, then redeploy. originalTeam/owner use ESPN abbreviations (e.g. WSH, JAX, LAR).",
-  "round1": []
+  "round1": [
+    { "originalTeam": "IND", "owner": "NYJ" },
+    { "originalTeam": "DAL", "owner": "NYJ" },
+    { "originalTeam": "GB", "owner": "DAL" },
+    { "originalTeam": "LAR", "owner": "CLE" },
+    { "originalTeam": "JAX", "owner": "PHI" },
+    { "originalTeam": "CHI", "owner": "TEN" }
+  ]
 }
