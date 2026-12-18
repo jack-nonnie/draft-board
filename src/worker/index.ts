@@ -32,9 +32,13 @@ export default {
       });
     }
     if (url.pathname === '/api/refresh' && req.method === 'POST') {
-      if (!env.REFRESH_TOKEN || req.headers.get('authorization') !== `Bearer ${env.REFRESH_TOKEN}`) {
-        return json({ error: 'unauthorized' }, 401);
+      const expected = env.REFRESH_TOKEN?.trim();
+      if (!expected) {
+        return json({ error: 'REFRESH_TOKEN is not set on this Worker (add it under Settings → Variables and Secrets)' }, 503);
       }
+      const sent = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+      if (!sent) return json({ error: 'unauthorized: no token sent (expected "Authorization: Bearer <token>")' }, 401);
+      if (sent !== expected) return json({ error: 'unauthorized: token does not match REFRESH_TOKEN' }, 401);
       const prev = await env.SNAPSHOTS.get<Snapshot>(KEY, 'json');
       const snap = await refresh(env, Number(url.searchParams.get('season')) || seasonFor(new Date()), prev);
       return json({ ok: true, games: snap.games.length, generatedAt: snap.generatedAt });
