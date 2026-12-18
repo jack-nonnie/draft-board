@@ -78,3 +78,63 @@ describe('predictor queue', () => {
     expect(q.map((x) => x.id)).toEqual(['none', 'stale', 'fresh']);
   });
 });
+
+import summary from './fixtures/espn-summary-predictor-sample.json';
+import { parseSummaryPredictor } from '../src/worker/sources/espn';
+import { carryOver, fillPredictions, MAX_PREDICTOR_CALLS } from '../src/worker/refresh';
+
+describe('predictor fallback', () => {
+  const mk = (n: number): Game[] =>
+    Array.from({ length: n }, (_, i) => ({ id: String(i), week: 17, kickoff: '', home: 'BUF', away: 'NYJ', status: 'scheduled' }) as Game);
+
+  it('reads FPI from the game summary', () => {
+    expect(parseSummaryPredictor(summary)).toBeCloseTo(0.858, 2);
+  });
+
+  it('switches to the summary endpoint after the core endpoint fails, within the call budget', async () => {
+    const games = mk(40);
+    let coreCalls = 0;
+    let summaryCalls = 0;
+    const meta = await fillPredictions(
+      games,
+      'now',
+      async () => {
+        coreCalls++;
+        throw new Error('HTTP 403 from sports.core.api.espn.com');
+      },
+      async () => (summaryCalls++, 0.6),
+    );
+    expect(coreCalls).toBe(1);
+    expect(coreCalls + summaryCalls).toBe(MAX_PREDICTOR_CALLS);
+    expect(meta).toMatchObject({ predictorEndpoint: 'summary', predictorOk: MAX_PREDICTOR_CALLS - 1, predictorTried: MAX_PREDICTOR_CALLS });
+    expect(meta.errors[0]).toContain('403');
+    expect(games.filter((g) => g.prob?.source === 'espn_fpi')).toHaveLength(MAX_PREDICTOR_CALLS - 1);
+  });
+
+  it('stays on the core endpoint while it works', async () => {
+    const meta = await fillPredictions(mk(5), 'now', async () => 0.55, async () => { throw new Error('should not be called'); });
+    expect(meta).toMatchObject({ predictorEndpoint: 'core', predictorOk: 5, errors: [] });
+  });
+});
+
+describe('carry over', () => {
+  const dk = { home: 0.7, source: 'draftkings' as const, homeML: -250, awayML: 200, updatedAt: 't0' };
+  const base = { id: '1', week: 16, kickoff: '', home: 'PHI', away: 'HOU' } as const;
+
+  it('keeps the last DraftKings line once a game is final, and on later runs', () => {
+    const now: Game[] = [{ ...base, status: 'final', homeScore: 24, awayScore: 20 }];
+    carryOver(now, [{ ...base, status: 'scheduled', prob: dk }]);
+    expect(now[0].closing).toEqual(dk);
+    const later: Game[] = [{ ...base, status: 'final', homeScore: 24, awayScore: 20 }];
+    carryOver(later, now);
+    expect(later[0].closing).toEqual(dk);
+  });
+
+  it('keeps FPI numbers for games it did not re-fetch', () => {
+    const fpi = { home: 0.4, source: 'espn_fpi' as const, updatedAt: 't0' };
+    const now: Game[] = [{ ...base, status: 'scheduled' }];
+    carryOver(now, [{ ...base, status: 'scheduled', prob: fpi }]);
+    expect(now[0].prob).toEqual(fpi);
+    expect(now[0].closing).toBeUndefined();
+  });
+});

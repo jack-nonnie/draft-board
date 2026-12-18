@@ -5,6 +5,7 @@ import { logoUrl, TEAM } from '../shared/teams';
 import type { Game, Outcome, ProbSource, Snapshot } from '../shared/types';
 import pickOwners from '../../data/pick-owners-2027.json';
 import { loadOverrides, saveOverrides } from './overrides';
+import { applyEstimates } from '../shared/estimate';
 
 /** Team logo from ESPN's CDN; hides itself if it can't load. */
 function Logo({ abbr, size }: { abbr: string; size: number }) {
@@ -39,6 +40,10 @@ const BUCKET_LABEL: Record<Bucket, string> = {
 const SOURCE: Record<ProbSource, { label: string; title: string }> = {
   draftkings: { label: 'DK', title: 'DraftKings moneyline, vig removed' },
   espn_fpi: { label: 'FPI', title: 'ESPN Football Power Index matchup predictor (no DraftKings line yet)' },
+  dk_estimate: {
+    label: 'DK est.',
+    title: 'No DraftKings line or ESPN prediction yet: estimated from team ratings fit to DraftKings\' current lines',
+  },
   none: { label: '—', title: 'No line or prediction yet: treated as 50/50' },
 };
 
@@ -64,7 +69,8 @@ export function App() {
         return body as Snapshot;
       })
       .then((s) => {
-        setSnap(s);
+        // Games with neither a DraftKings line nor an FPI number get the DK estimate.
+        setSnap({ ...s, games: applyEstimates(s.games).games });
         setOverrides(loadOverrides(s.season));
       })
       .catch((e) => setError(String(e.message ?? e)));
@@ -154,8 +160,10 @@ export function App() {
         <p>
           Each unplayed game is given to the favorite. With a DraftKings moneyline, the win chance is the line's implied
           probability with the bookmaker's edge removed (e.g. +200 / −250 → 33.3% and 71.4% → 31.8% / 68.2%). DraftKings only
-          prices the next week or two; later games use ESPN's FPI matchup predictor until a line is posted. Click any result to
-          change it.
+          prices the next week or two. For later games the site uses ESPN's FPI matchup predictor; if ESPN has no number, it
+          uses a DK estimate (DK est.): a rating for every team fit to DraftKings' current lines and each team's season
+          point margin, used to price the matchup. A game shows 50/50 only if none of these exist. Click any result to change
+          it.
         </p>
         <p>
           Picks 1–18 go to non-playoff teams, worst record first; ties by strength of schedule, then NFL division / conference
@@ -265,7 +273,12 @@ function DraftRow(
 function SourceBadge({ g }: { g: Game }) {
   const src = g.prob?.source ?? 'none';
   const s = SOURCE[src];
-  const extra = src === 'draftkings' && g.prob?.homeML != null ? ` (home ${fmtML(g.prob.homeML)}, away ${fmtML(g.prob.awayML!)})` : '';
+  const extra =
+    src === 'draftkings' && g.prob?.homeML != null
+      ? ` (home ${fmtML(g.prob.homeML)}, away ${fmtML(g.prob.awayML!)})`
+      : src === 'dk_estimate' && g.prob?.basedOn
+        ? ` (${g.prob.basedOn} lines)`
+        : '';
   return <span className={`badge ${src}`} title={s.title + extra}>{s.label}</span>;
 }
 const fmtML = (n: number) => (n > 0 ? `+${n}` : `${n}`);

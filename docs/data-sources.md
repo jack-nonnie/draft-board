@@ -10,12 +10,16 @@
 | The Odds API / TheRundown | Not needed: ESPN already carries the same DraftKings moneylines | — | Yes |
 
 ## Decision
-- **Primary:** DraftKings moneylines from the ESPN scoreboard, de-vigged.
-- **Fallback (no DK line yet):** ESPN FPI matchup predictor.
-- **Last resort:** 50/50, flagged as "none".
+For each unplayed game, in order:
+1. DraftKings moneyline from the ESPN scoreboard, de-vigged.
+2. ESPN FPI matchup predictor: the core API first, then the game summary (`site.api.espn.com/.../summary?event=ID`, `predictor.*.gameProjection`) if the core API refuses the Worker.
+3. **DK estimate** (`src/shared/estimate.ts`, computed in the browser): ratings for all 32 teams fit by ridge least squares to the DK lines' log-odds. The fit uses current lines plus saved closing lines (`closing`, decayed 0.85/week), pulled toward a prior from season point margin. In leave-one-out tests on the 31 real lines of 2026-12-18 it averaged 4.5 points of error, against 15.2 for 50/50.
+4. 50/50, flagged as "none".
+
+ESPN removes odds from games once they're final, so the Worker saves each game's last DK line itself. Each snapshot's `meta` records how many FPI calls were tried and succeeded, plus the first errors.
 - No sportsbook API key is needed. `src/worker/sources/` keeps odds behind an `OddsProvider`-style function, so The Odds API can be dropped in if ESPN's feed changes.
 - ESPN's endpoints are unofficial and could change without notice. The Worker keeps the last good snapshot if a refresh fails.
 
 ## Request budget per cron run (Workers free plan: 50 subrequests)
 - 18 scoreboard calls, one per week. The single-call `dates=YYYY` form mixes in preseason and other seasons, so it isn't used.
-- Up to 30 predictor calls, the soonest and stalest games first. Results are carried over between runs, so early in the season the full schedule fills in over a few days.
+- Up to 25 predictor calls (both endpoints together), the soonest and stalest games first. Results are carried over between runs, so early in the season the full schedule fills in over a few days.

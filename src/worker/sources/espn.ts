@@ -9,9 +9,16 @@ import type { Game, GameProb, GameStatus } from '../../shared/types';
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const CORE = 'https://sports.core.api.espn.com/v2/sports/football/leagues/nfl';
 
+// Workers send no User-Agent by default; some ESPN hosts refuse requests without one.
+const HEADERS = {
+  accept: 'application/json',
+  'accept-encoding': 'gzip',
+  'user-agent': 'Mozilla/5.0 (compatible; draft-board/1.0)',
+};
+
 async function getJson(url: string): Promise<any> {
-  const res = await fetch(url, { headers: { accept: 'application/json', 'accept-encoding': 'gzip' } });
-  if (!res.ok) throw new Error(`${res.status} from ${url}`);
+  const res = await fetch(url, { headers: HEADERS });
+  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}${new URL(url).pathname}`);
   return res.json();
 }
 
@@ -76,6 +83,20 @@ export function parsePredictor(json: any): number | undefined {
   return h / (h + a);
 }
 
+/** Core API predictor (small response). */
 export async function fetchPredictor(eventId: string): Promise<number | undefined> {
   return parsePredictor(await getJson(`${CORE}/events/${eventId}/competitions/${eventId}/predictor`));
+}
+
+/** The game summary carries the same FPI numbers, as strings: predictor.homeTeam.gameProjection. */
+export function parseSummaryPredictor(json: any): number | undefined {
+  const h = Number(json?.predictor?.homeTeam?.gameProjection);
+  const a = Number(json?.predictor?.awayTeam?.gameProjection);
+  if (!Number.isFinite(h) || !Number.isFinite(a) || h + a <= 0) return undefined;
+  return h / (h + a);
+}
+
+/** Fallback on the host the scoreboard already uses (~90 KB per game). */
+export async function fetchSummaryPredictor(eventId: string): Promise<number | undefined> {
+  return parseSummaryPredictor(await getJson(`${SITE}/summary?event=${eventId}`));
 }
