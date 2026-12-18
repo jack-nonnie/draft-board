@@ -4,6 +4,8 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  // Keep variables set in the Cloudflare dashboard (e.g. REFRESH_TOKEN) when deploying from GitHub.
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
