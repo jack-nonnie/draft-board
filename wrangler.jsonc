@@ -11,7 +11,7 @@
     "run_worker_first": ["/api/*"]
   },
   // Create with: npx wrangler kv namespace create SNAPSHOTS  — then paste the id here.
-  "kv_namespaces": [{ "binding": "SNAPSHOTS", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  "kv_namespaces": [{ "binding": "SNAPSHOTS", "id": "69439b8128f74f1db2ab78cab9355886" }],
   "triggers": {
     // Must match DAILY_CRON and SUNDAY_CRON in src/worker/schedule.ts.
     // Daily ~9–10am ET Mon–Sat; Sunday 12pm and 5pm ET (both DST offsets listed, the code keeps the right ones).
