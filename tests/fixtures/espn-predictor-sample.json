@@ -1,0 +1,47 @@
+{
+ "name": "New York Jets at Buffalo Bills",
+ "homeTeam": {
+  "statistics": [
+   {
+    "name": "gameProjection",
+    "displayName": "WIN PROB",
+    "shortDisplayName": "GP",
+    "description": "Team's predicted win percentage in this game at time of given BPI run",
+    "abbreviation": "GP",
+    "value": 85.804,
+    "displayValue": "85.8"
+   },
+   {
+    "name": "teamChanceTie",
+    "displayName": "Team Chance Tie",
+    "shortDisplayName": "TCT",
+    "description": "",
+    "abbreviation": "TCT",
+    "value": 0.11299999999999999,
+    "displayValue": ".1"
+   }
+  ]
+ },
+ "awayTeam": {
+  "statistics": [
+   {
+    "name": "gameProjection",
+    "displayName": "WIN PROB",
+    "shortDisplayName": "GP",
+    "description": "Team's predicted win percentage in this game at time of given BPI run",
+    "abbreviation": "GP",
+    "value": 14.083000000000002,
+    "displayValue": "14.1"
+   },
+   {
+    "name": "teamChanceTie",
+    "displayName": "Team Chance Tie",
+    "shortDisplayName": "TCT",
+    "description": "",
+    "abbreviation": "TCT",
+    "value": 0.11299999999999999,
+    "displayValue": ".1"
+   }
+  ]
+ }
+}
