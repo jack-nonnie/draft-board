@@ -51,5 +51,51 @@ export const TEAM_BY_ESPN_ID: Record<string, Team> = Object.fromEntries(TEAMS.ma
 const ALIASES: Record<string, string> = { WAS: 'WSH', JAC: 'JAX', LA: 'LAR', OAK: 'LV', SD: 'LAC' };
 export const normAbbr = (a: string): string => ALIASES[a] ?? a;
 
+/** Primary and alternate colors, as ESPN publishes them. */
+export const COLORS: Record<string, [string, string]> = {
+  ARI: ['a40227', 'ffffff'], ATL: ['a71930', '000000'], BAL: ['29126f', '000000'], BUF: ['00338d', 'd50a0a'],
+  CAR: ['0085ca', '000000'], CHI: ['0b1c3a', 'e64100'], CIN: ['fb4f14', '000000'], CLE: ['472a08', 'ff3c00'],
+  DAL: ['002a5c', 'b0b7bc'], DEN: ['0a2343', 'fc4c02'], DET: ['0076b6', 'bbbbbb'], GB: ['204e32', 'ffb612'],
+  HOU: ['021018', 'eb0028'], IND: ['003b75', 'ffffff'], JAX: ['007487', 'd7a22a'], KC: ['e31837', 'ffb612'],
+  LV: ['000000', 'a5acaf'], LAC: ['0080c6', 'ffc20e'], LAR: ['003594', 'ffd100'], MIA: ['008e97', 'fc4c02'],
+  MIN: ['4f2683', 'ffc62f'], NE: ['002a5c', 'c60c30'], NO: ['d3bc8d', '000000'], NYG: ['003c7f', 'c9243f'],
+  NYJ: ['115740', 'ffffff'], PHI: ['06424d', '000000'], PIT: ['000000', 'ffb612'], SF: ['aa0000', 'b3995d'],
+  SEA: ['002a5c', '69be28'], TB: ['bd1c36', '3e3a35'], TEN: ['4495d2', '001532'], WSH: ['5a1414', 'ffb612'],
+};
+
+const luminance = (hex: string) => {
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const lighten = (hex: string, amt: number) =>
+  [0, 2, 4]
+    .map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) + (255 - parseInt(hex.slice(i, i + 2), 16)) * amt))
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('');
+
+/**
+ * A team color that reads on a dark background: the primary if it's bright enough,
+ * else the alternate (unless it's white/black/grey), else a lightened primary.
+ */
+export function vividColor(abbr: string): string {
+  const [primary, alt] = COLORS[abbr] ?? ['888888', '888888'];
+  const ok = (h: string) => luminance(h) > 0.045 && luminance(h) < 0.75;
+  const neutral = (h: string) => {
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    return Math.max(r, g, b) - Math.min(r, g, b) < 24;
+  };
+  if (ok(primary)) return `#${primary}`;
+  if (ok(alt) && !neutral(alt)) return `#${alt}`;
+  if (ok(alt)) return `#${alt}`;
+  return `#${lighten(primary, 0.35)}`;
+}
+
+/** "Miami Dolphins" → "Dolphins". */
+export const nickname = (abbr: string) => TEAM[abbr]?.name.split(' ').slice(-1)[0] ?? abbr;
+
 export const logoUrl = (abbr: string): string =>
   `https://a.espncdn.com/i/teamlogos/nfl/500/${abbr.toLowerCase()}.png`;

@@ -1,56 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { computeDraft, type Bucket, type DraftResult, type DraftSlot } from '../shared/draftOrder';
-import { favoriteOutcome, fmtRec, resolveGames, Season, type Overrides } from '../shared/standings';
-import { logoUrl, TEAM } from '../shared/teams';
+import { computeDraft } from '../shared/draftOrder';
+import { applyEstimates } from '../shared/estimate';
+import { favoriteOutcome, resolveGames, Season, type Overrides } from '../shared/standings';
 import type { Game, Outcome, ProbSource, Snapshot } from '../shared/types';
 import pickOwners from '../../data/pick-owners-2027.json';
+import { Board } from './components/Board';
+import { fmtUpdated, SOURCE } from './components/common';
+import { Hero } from './components/Hero';
+import { HowItWorks } from './components/HowItWorks';
+import { Weeks } from './components/Weeks';
+import { useSimulation } from './hooks/useSimulation';
 import { loadOverrides, saveOverrides } from './overrides';
-import { applyEstimates } from '../shared/estimate';
-
-/** Team logo from ESPN's CDN; hides itself if it can't load. */
-function Logo({ abbr, size }: { abbr: string; size: number }) {
-  return (
-    <img
-      src={logoUrl(abbr)}
-      alt=""
-      width={size}
-      height={size}
-      loading="lazy"
-      onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
-    />
-  );
-}
 
 type View = 'board' | 'weeks';
 type Mode = 'projected' | 'current';
 
-const OWNER: Record<string, { owner: string; note?: string }> = Object.fromEntries(
-  (pickOwners.round1 as { originalTeam: string; owner: string; note?: string }[]).map((p) => [p.originalTeam, p]),
+const OWNER: Record<string, string> = Object.fromEntries(
+  (pickOwners.round1 as { originalTeam: string; owner: string }[]).map((p) => [p.originalTeam, p.owner]),
 );
-
-const BUCKET_LABEL: Record<Bucket, string> = {
-  'non-playoff': '',
-  'wild-card': 'Out in wild card',
-  divisional: 'Out in divisional',
-  conference: 'Out in conf. title',
-  'super-bowl-loser': 'Loses Super Bowl',
-  champion: 'Wins Super Bowl',
-};
-
-const SOURCE: Record<ProbSource, { label: string; title: string }> = {
-  draftkings: { label: 'DK', title: 'DraftKings moneyline, vig removed' },
-  espn_fpi: { label: 'FPI', title: 'ESPN Football Power Index matchup predictor (no DraftKings line yet)' },
-  dk_estimate: {
-    label: 'DK est.',
-    title: 'No DraftKings line or ESPN prediction yet: estimated from team ratings fit to DraftKings\' current lines',
-  },
-  none: { label: '—', title: 'No line or prediction yet: treated as 50/50' },
-};
-
-const pct = (p: number) => `${Math.round(p * 100)}%`;
-const fmtSos = (x: number) => x.toFixed(3).replace(/^0/, '');
-const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const ownerOf = (team: string) => OWNER[team];
 
 export function App() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -79,14 +47,16 @@ export function App() {
   const calc = useMemo(() => {
     if (!snap) return null;
     const live = new Set(snap.games.filter((g) => g.status !== 'final').map((g) => g.id));
-    const valid = Object.fromEntries(Object.entries(overrides).filter(([id]) => live.has(id)));
+    const valid: Overrides = Object.fromEntries(Object.entries(overrides).filter(([id]) => live.has(id)));
     const proj = new Season(snap.games, resolveGames(snap.games, valid, 'projected'));
     const cur = new Season(snap.games, resolveGames(snap.games, {}, 'current'));
     return { proj, cur, projDraft: computeDraft(proj), curDraft: computeDraft(cur), valid };
   }, [snap, overrides]);
 
-  if (error) return <div className="page"><p className="error">Couldn't load games: {error}</p></div>;
-  if (!snap || !calc) return <div className="page"><p className="muted">Loading…</p></div>;
+  const { sim, done } = useSimulation(snap?.games ?? null, calc?.valid ?? {});
+
+  if (error) return <Shell><p className="error">Couldn't load games: {error}</p></Shell>;
+  if (!snap || !calc) return <Shell><Skeleton /></Shell>;
 
   const update = (next: Overrides) => {
     setOverrides(next);
@@ -105,49 +75,121 @@ export function App() {
   const draft = mode === 'projected' ? calc.projDraft : calc.curDraft;
   const curPick = new Map(calc.curDraft.picks.map((p) => [p.team, p.pick]));
   const remaining = snap.games.filter((g) => g.status !== 'final');
+  const weeks = [...new Set(remaining.map((g) => g.week))].sort((a, b) => a - b);
+  const sources = remaining.reduce<Partial<Record<ProbSource, number>>>((m, g) => {
+    const s = g.prob?.source ?? 'none';
+    m[s] = (m[s] ?? 0) + 1;
+    return m;
+  }, {});
+
+  const openTeam = (team: string) => {
+    setView('board');
+    setOpen(team);
+    requestAnimationFrame(() => document.getElementById(`team-${team}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
 
   const share = async () => {
     await navigator.clipboard?.writeText(location.href).catch(() => undefined);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    setTimeout(() => setCopied(false), 1600);
   };
 
   return (
-    <div className="page">
-      <header className="top">
-        <div>
-          <h1>{snap.draftYear} NFL Draft Board</h1>
-          <p className="muted">
-            Projected from the rest of the {snap.season} season · {remaining.length} games left · odds updated{' '}
-            {fmtDate(snap.generatedAt)}
-          </p>
-        </div>
-        <div className="controls">
-          <div className="seg" role="tablist" aria-label="Order">
-            <button className={mode === 'projected' ? 'on' : ''} onClick={() => setMode('projected')}>Projected</button>
-            <button className={mode === 'current' ? 'on' : ''} onClick={() => setMode('current')}>Current standings</button>
+    <Shell
+      right={
+        <>
+          <div className="seg" role="group" aria-label="Order">
+            <button className={mode === 'projected' ? 'on' : ''} onClick={() => setMode('projected')} aria-pressed={mode === 'projected'}>
+              Projected
+            </button>
+            <button className={mode === 'current' ? 'on' : ''} onClick={() => setMode('current')} aria-pressed={mode === 'current'}>
+              <span className="lg">If the season ended today</span>
+              <span className="sm">Today</span>
+            </button>
           </div>
-          <button onClick={() => update({})} disabled={!changed} title="Go back to the favorite in every game">
-            Reset picks{changed ? ` (${changed})` : ''}
+          <button className="ghost" onClick={share}>
+            {copied ? 'Copied ✓' : (
+              <>
+                Share<span className="lg"> scenario</span>
+              </>
+            )}
           </button>
-          <button onClick={share}>{copied ? 'Link copied' : 'Share'}</button>
-        </div>
-      </header>
+        </>
+      }
+    >
+      <div className="title">
+        <p className="eyebrow">{snap.draftYear} NFL Draft · first round</p>
+        <h1>{mode === 'projected' ? 'Projected draft order' : 'Draft order if the season ended today'}</h1>
+        <p className="lede">
+          Every remaining {snap.season} game is picked by the betting favorite. Change any result and the order re-sorts
+          instantly.
+        </p>
+      </div>
 
-      <nav className="tabs">
-        <button className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>Draft order</button>
-        <button className={view === 'weeks' ? 'on' : ''} onClick={() => setView('weeks')}>Games by week</button>
+      <Hero picks={draft.picks} current={calc.cur} sim={sim} owner={ownerOf} onOpen={openTeam} />
+
+      <div className="stats">
+        <div>
+          <span className="k">{remaining.length}</span>
+          <span className="l">games left · {weeks.length ? `weeks ${weeks[0]}–${weeks[weeks.length - 1]}` : 'season over'}</span>
+        </div>
+        <div>
+          <span className="k src-mix">
+            {(['draftkings', 'espn_fpi', 'dk_estimate', 'none'] as ProbSource[])
+              .filter((s) => sources[s])
+              .map((s) => (
+                <span key={s} className={`src src-${s}`} title={SOURCE[s].title}>
+                  <i />
+                  {sources[s]} {SOURCE[s].label}
+                </span>
+              ))}
+          </span>
+          <span className="l">where the win chances come from</span>
+        </div>
+        <div>
+          <span className="k">{fmtUpdated(snap.generatedAt)}</span>
+          <span className="l">odds last updated</span>
+        </div>
+        <div className={changed ? 'mine' : ''}>
+          <span className="k">
+            {changed}
+            {changed > 0 && (
+              <button className="link" onClick={() => update({})}>
+                reset
+              </button>
+            )}
+          </span>
+          <span className="l">{changed === 1 ? 'result you changed' : 'results you changed'}</span>
+        </div>
+        <div>
+          <span className="k">{sim ? sim.n.toLocaleString() : '…'}</span>
+          <span className="l">{done ? 'seasons simulated' : 'simulating seasons…'}</span>
+        </div>
+      </div>
+
+      <nav className="tabs" aria-label="View">
+        <button className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>
+          Draft order
+        </button>
+        <button className={view === 'weeks' ? 'on' : ''} onClick={() => setView('weeks')}>
+          Games by week
+        </button>
+        <a className="tabs-help" href="#how">
+          How it works
+        </a>
       </nav>
 
       {view === 'board' ? (
         <Board
           draft={draft}
           current={calc.cur}
-          mode={mode}
+          showMoves={mode === 'projected'}
           curPick={curPick}
           open={open}
           setOpen={setOpen}
           games={remaining}
+          sim={sim}
+          owner={ownerOf}
           outcomeOf={outcomeOf}
           setPick={setPick}
           overrides={calc.valid}
@@ -156,206 +198,53 @@ export function App() {
         <Weeks games={remaining} outcomeOf={outcomeOf} setPick={setPick} overrides={calc.valid} />
       )}
 
-      <footer className="muted">
-        <p>
-          Each unplayed game is given to the favorite. With a DraftKings moneyline, the win chance is the line's implied
-          probability with the bookmaker's edge removed (e.g. +200 / −250 → 33.3% and 71.4% → 31.8% / 68.2%). DraftKings only
-          prices the next week or two. For later games the site uses ESPN's FPI matchup predictor; if ESPN has no number, it
-          uses a DK estimate (DK est.): a rating for every team fit to DraftKings' current lines and each team's season
-          point margin, used to price the matchup. A game shows 50/50 only if none of these exist. Click any result to change
-          it.
-        </p>
-        <p>
-          Picks 1–18 go to non-playoff teams, worst record first; ties by strength of schedule, then NFL division / conference
-          tiebreakers. Picks 19–32 don't simulate the playoffs: each conference's playoff teams are assumed to go out in reverse
-          order of record (3 + 3 in the wild-card round, 2 + 2 divisional, 1 + 1 conference title, then the Super Bowl).
-        </p>
+      <HowItWorks />
+      <footer className="foot">
+        Odds from DraftKings via ESPN; predictions from ESPN FPI. Not affiliated with the NFL, ESPN or DraftKings. Team logos
+        are trademarks of their teams.
       </footer>
-    </div>
+    </Shell>
   );
 }
 
-interface PickProps {
-  outcomeOf: (g: Game) => Outcome;
-  setPick: (g: Game, o: Outcome) => void;
-  overrides: Overrides;
-}
-
-function Board(
-  props: PickProps & {
-    draft: DraftResult;
-    current: Season;
-    mode: Mode;
-    curPick: Map<string, number>;
-    open: string | null;
-    setOpen: (t: string | null) => void;
-    games: Game[];
-  },
-) {
-  const { draft, current, mode, curPick, open, setOpen, games, outcomeOf, setPick, overrides } = props;
+function Shell({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div className="board">
-      <div className="row head">
-        <span>Pick</span>
-        <span>Team</span>
-        <span>Record</span>
-        <span className="hide-sm">SOS</span>
-        <span className="hide-sm">Status</span>
-        <span />
-      </div>
-      {draft.picks.map((p) => (
-        <DraftRow
-          outcomeOf={outcomeOf}
-          setPick={setPick}
-          overrides={overrides}
-          key={p.team}
-          slot={p}
-          now={mode === 'projected' ? fmtRec(current.record(p.team)) : undefined}
-          moved={mode === 'projected' ? curPick.get(p.team)! - p.pick : 0}
-          isOpen={open === p.team}
-          toggle={() => setOpen(open === p.team ? null : p.team)}
-          games={games.filter((g) => g.home === p.team || g.away === p.team)}
-        />
-      ))}
-    </div>
-  );
-}
-
-function DraftRow(
-  props: PickProps & { slot: DraftSlot; now?: string; moved: number; isOpen: boolean; toggle: () => void; games: Game[] },
-) {
-  const { slot, now, moved, isOpen, toggle, games } = props;
-  const t = TEAM[slot.team];
-  const owner = OWNER[slot.team];
-  const status = slot.seed
-    ? `${t.conf} #${slot.seed}${BUCKET_LABEL[slot.bucket] ? ` · ${BUCKET_LABEL[slot.bucket]}` : ''}`
-    : '';
-  const left = games.length;
-  return (
-    <div className={`pick ${isOpen ? 'open' : ''} ${slot.pick === 19 ? 'playoff-start' : ''}`}>
-      <button className="row" onClick={toggle} aria-expanded={isOpen}>
-        <span className="num">{slot.pick}</span>
-        <span className="team">
-          <Logo abbr={t.abbr} size={28} />
-          <span>
-            <strong>{t.name}</strong>
-            {owner && <small className="owner">Pick owned by {TEAM[owner.owner]?.name ?? owner.owner}</small>}
-            {slot.tiebreak && <small className="muted"> Tiebreak: {slot.tiebreak}</small>}
-          </span>
-        </span>
-        <span className="rec">
-          <span>
-            {fmtRec(slot.record)}
-            {now && now !== fmtRec(slot.record) && <small className="muted now">now {now}</small>}
-          </span>
-          {moved !== 0 && (
-            <small className={moved > 0 ? 'down' : 'up'} title="Change from the current-standings order">
-              {moved > 0 ? `▼${moved}` : `▲${-moved}`}
-            </small>
-          )}
-        </span>
-        <span className="hide-sm">{fmtSos(slot.sos)}</span>
-        <span className="hide-sm status">{status}</span>
-        <span className="chev muted">{left ? `${left} left ${isOpen ? '▴' : '▾'}` : 'done'}</span>
-      </button>
-      {isOpen && (
-        <div className="games">
-          {left === 0 && <p className="muted">No games left.</p>}
-          {games.map((g) => (
-            <TeamGame key={g.id} team={slot.team} g={g} {...props} />
-          ))}
+    <>
+      <header className="bar">
+        <div className="bar-in">
+          <a className="brand" href="/">
+            <Mark />
+            <span>
+              Draft<b>Board</b>
+            </span>
+          </a>
+          <div className="bar-right">{right}</div>
         </div>
-      )}
-    </div>
+      </header>
+      <main className="page">{children}</main>
+    </>
   );
 }
 
-function SourceBadge({ g }: { g: Game }) {
-  const src = g.prob?.source ?? 'none';
-  const s = SOURCE[src];
-  const extra =
-    src === 'draftkings' && g.prob?.homeML != null
-      ? ` (home ${fmtML(g.prob.homeML)}, away ${fmtML(g.prob.awayML!)})`
-      : src === 'dk_estimate' && g.prob?.basedOn
-        ? ` (${g.prob.basedOn} lines)`
-        : '';
-  return <span className={`badge ${src}`} title={s.title + extra}>{s.label}</span>;
-}
-const fmtML = (n: number) => (n > 0 ? `+${n}` : `${n}`);
-
-/** One remaining game, from one team's point of view: Win / Loss / Tie. */
-function TeamGame({ team, g, outcomeOf, setPick, overrides }: PickProps & { team: string; g: Game }) {
-  const isHome = g.home === team;
-  const opp = isHome ? g.away : g.home;
-  const p = g.prob ? (isHome ? g.prob.home : 1 - g.prob.home) : 0.5;
-  const mine: Outcome = isHome ? 'home' : 'away';
-  const theirs: Outcome = isHome ? 'away' : 'home';
-  const cur = outcomeOf(g);
-  const edited = g.id in overrides;
+/** Brand mark: a football inside a draft card. */
+function Mark() {
   return (
-    <div className="tg">
-      <span className="muted wk">Wk {g.week}</span>
-      <span className="opp">
-        {isHome ? 'vs' : '@'} <Logo abbr={opp} size={20} /> {opp}
-        {g.status === 'in_progress' && <span className="live">LIVE</span>}
-      </span>
-      <span className="bar" title={`${TEAM[team].name} win chance ${pct(p)}`}>
-        <span style={{ width: pct(p) }} />
-        <em>{pct(p)}</em>
-      </span>
-      <SourceBadge g={g} />
-      <span className="wlt">
-        <button className={cur === mine ? 'on w' : ''} onClick={() => setPick(g, mine)}>W</button>
-        <button className={cur === theirs ? 'on l' : ''} onClick={() => setPick(g, theirs)}>L</button>
-        <button className={cur === 'tie' ? 'on t' : ''} onClick={() => setPick(g, 'tie')}>T</button>
-      </span>
-      <span className="edited">{edited ? 'your pick' : ''}</span>
-    </div>
+    <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden>
+      <rect x="2" y="2" width="28" height="28" rx="7" fill="var(--gold)" />
+      <ellipse cx="16" cy="16" rx="10" ry="6.2" transform="rotate(-35 16 16)" fill="#0b0f17" />
+      <path d="M11.5 20.5l9-9M14 15.5l2 2M15.8 13.7l2 2M12.2 17.3l2 2" stroke="var(--gold)" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   );
 }
 
-function Weeks({ games, outcomeOf, setPick, overrides }: PickProps & { games: Game[] }) {
-  const weeks = [...new Set(games.map((g) => g.week))].sort((a, b) => a - b);
+function Skeleton() {
   return (
-    <div className="weeks">
-      {weeks.map((w) => (
-        <section key={w}>
-          <h2>Week {w}</h2>
-          <div className="cards">
-            {games.filter((g) => g.week === w).map((g) => (
-              <GameCard key={g.id} g={g} outcome={outcomeOf(g)} edited={g.id in overrides} setPick={setPick} />
-            ))}
-          </div>
-        </section>
+    <div className="skeleton" aria-label="Loading">
+      <div className="sk sk-title" />
+      <div className="sk sk-hero" />
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="sk sk-row" />
       ))}
-    </div>
-  );
-}
-
-function GameCard({ g, outcome, edited, setPick }: { g: Game; outcome: Outcome; edited: boolean; setPick: PickProps['setPick'] }) {
-  const ph = g.prob?.home ?? 0.5;
-  const side = (abbr: string, o: Outcome, p: number) => (
-    <button className={`side ${outcome === o ? 'on' : ''}`} onClick={() => setPick(g, o)} title={`${TEAM[abbr].name} wins`}>
-      <Logo abbr={abbr} size={28} />
-      <span className="abbr">{abbr}</span>
-      <span className="p">{pct(p)}</span>
-    </button>
-  );
-  return (
-    <div className={`card ${edited ? 'changed' : ''}`}>
-      <div className="meta muted">
-        <span>{fmtDate(g.kickoff)}</span>
-        <SourceBadge g={g} />
-      </div>
-      <div className="sides">
-        {side(g.away, 'away', 1 - ph)}
-        <span className="at muted">@</span>
-        {side(g.home, 'home', ph)}
-      </div>
-      <div className="meta">
-        <button className={`tie ${outcome === 'tie' ? 'on' : ''}`} onClick={() => setPick(g, 'tie')}>Tie</button>
-        {edited && <span className="edited">your pick</span>}
-      </div>
     </div>
   );
 }
