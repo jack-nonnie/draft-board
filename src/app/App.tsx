@@ -19,6 +19,8 @@ const OWNER: Record<string, string> = Object.fromEntries(
   (pickOwners.round1 as { originalTeam: string; owner: string }[]).map((p) => [p.originalTeam, p.owner]),
 );
 const ownerOf = (team: string) => OWNER[team];
+/** Stable empty scenario for the odds-only simulation. */
+const NO_OVERRIDES: Overrides = Object.freeze({}) as Overrides;
 
 export function App() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -53,7 +55,10 @@ export function App() {
     return { proj, cur, projDraft: computeDraft(proj), curDraft: computeDraft(cur), valid };
   }, [snap, overrides]);
 
-  const { sim, done } = useSimulation(snap?.games ?? null, calc?.valid ?? {});
+  // Projected uses your picks; "season ended today" simulates from the odds alone.
+  const mine = useSimulation(snap?.games ?? null, calc?.valid ?? NO_OVERRIDES);
+  const base = useSimulation(snap?.games ?? null, NO_OVERRIDES);
+  const { sim, done } = mode === 'projected' ? mine : base;
 
   if (error) return <Shell><p className="error">Couldn't load games: {error}</p></Shell>;
   if (!snap || !calc) return <Shell><Skeleton /></Shell>;
@@ -62,10 +67,10 @@ export function App() {
     setOverrides(next);
     saveOverrides(snap.season, next);
   };
-  /** Picking the favorite clears the override, so the game keeps following the odds. */
+  /** Any click locks that result (favorites too); clicking your locked result again unlocks it. */
   const setPick = (g: Game, o: Outcome) => {
     const next = { ...overrides };
-    if (o === favoriteOutcome(g)) delete next[g.id];
+    if (next[g.id] === o) delete next[g.id];
     else next[g.id] = o;
     update(next);
   };
@@ -121,12 +126,13 @@ export function App() {
         <p className="eyebrow">{snap.draftYear} NFL Draft · first round</p>
         <h1>{mode === 'projected' ? 'Projected draft order' : 'Draft order if the season ended today'}</h1>
         <p className="lede">
-          Every remaining {snap.season} game is picked by the betting favorite. Change any result and the order re-sorts
-          instantly.
+          {mode === 'projected'
+            ? `Every remaining ${snap.season} game goes to the betting favorite. Lock in any result and the order re-sorts instantly.`
+            : "Today's standings: only games already played count. Pick odds simulate the rest of the season from the betting odds; your picks only change the Projected order."}
         </p>
       </div>
 
-      <Hero picks={draft.picks} current={calc.cur} sim={sim} owner={ownerOf} onOpen={openTeam} />
+      <Hero picks={draft.picks} current={calc.cur} showNow={mode === 'projected'} sim={sim} owner={ownerOf} onOpen={openTeam} />
 
       <div className="stats">
         <div>
@@ -159,7 +165,7 @@ export function App() {
               </button>
             )}
           </span>
-          <span className="l">{changed === 1 ? 'result you changed' : 'results you changed'}</span>
+          <span className="l">{changed === 1 ? 'result you set' : 'results you set'}</span>
         </div>
         <div>
           <span className="k">{sim ? sim.n.toLocaleString() : '…'}</span>
@@ -184,6 +190,7 @@ export function App() {
           draft={draft}
           current={calc.cur}
           showMoves={mode === 'projected'}
+          showNow={mode === 'projected'}
           curPick={curPick}
           open={open}
           setOpen={setOpen}

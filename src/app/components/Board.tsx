@@ -11,6 +11,7 @@ interface BoardProps extends PickProps {
   draft: DraftResult;
   current: Season;
   showMoves: boolean;
+  showNow: boolean;
   curPick: Map<string, number>;
   open: string | null;
   setOpen: (t: string | null) => void;
@@ -20,7 +21,7 @@ interface BoardProps extends PickProps {
 }
 
 export function Board(props: BoardProps) {
-  const { draft, current, showMoves, curPick, open, setOpen, games, sim, owner } = props;
+  const { draft, current, showMoves, showNow, curPick, open, setOpen, games, sim, owner } = props;
   const flip = useFlip(draft.picks.map((p) => p.team).join());
   const rows: ReactElement[] = [];
   let lastGroup = '';
@@ -40,7 +41,7 @@ export function Board(props: BoardProps) {
         key={p.team}
         refFn={flip(p.team)}
         slot={p}
-        now={fmtRec(current.record(p.team))}
+        now={showNow ? fmtRec(current.record(p.team)) : null}
         moved={showMoves ? curPick.get(p.team)! - p.pick : 0}
         isOpen={open === p.team}
         toggle={() => setOpen(open === p.team ? null : p.team)}
@@ -72,7 +73,7 @@ export function Board(props: BoardProps) {
 interface RowProps extends PickProps {
   refFn: (el: HTMLElement | null) => void;
   slot: DraftSlot;
-  now: string;
+  now: string | null;
   moved: number;
   isOpen: boolean;
   toggle: () => void;
@@ -115,7 +116,7 @@ function DraftRow(props: RowProps) {
         <span className="rec">
           <strong>{rec}</strong>
           <small>
-            {now !== rec ? `now ${now}` : 'final'}
+            {now != null && (now !== rec ? `now ${now}` : 'final')}
             {moved !== 0 && (
               <em className={moved > 0 ? 'down' : 'up'} title="Change from the current-standings order">
                 {moved > 0 ? `▼${moved}` : `▲${-moved}`}
@@ -243,6 +244,7 @@ function GameTile({ team, g, outcomeOf, setPick, overrides }: PickProps & { team
   const theirs: Outcome = isHome ? 'away' : 'home';
   const cur = outcomeOf(g);
   const edited = g.id in overrides;
+  const nick = nickname(team);
   const opts: [Outcome, string, string][] = [
     [mine, 'W', 'w'],
     [theirs, 'L', 'l'],
@@ -267,12 +269,18 @@ function GameTile({ team, g, outcomeOf, setPick, overrides }: PickProps & { team
       </div>
       <div className="wlt" role="group" aria-label={`${nickname(team)} result`}>
         {opts.map(([o, label, cls]) => (
-          <button key={label} className={cur === o ? `on ${cls}` : ''} aria-pressed={cur === o} onClick={() => setPick(g, o)}>
+          <button
+            key={label}
+            className={cur === o ? `on ${cls} ${edited ? 'locked' : 'auto'}` : ''}
+            aria-pressed={cur === o && edited}
+            title={cur === o && edited ? 'Undo your pick' : cur === o ? `Favored. Click to lock it in` : `Lock in ${nick} ${label === 'W' ? 'win' : label === 'L' ? 'loss' : 'tie'}`}
+            onClick={() => setPick(g, o)}
+          >
             {label}
           </button>
         ))}
       </div>
-      {edited && <span className="flag" title="You changed this result">your pick</span>}
+      {edited && <span className="flag" title="You set this result">your pick</span>}
     </div>
   );
 }

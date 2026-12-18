@@ -7,13 +7,14 @@ import { Logo, oddsPct, teamVars } from './common';
 interface Props {
   picks: DraftSlot[];
   current: Season;
+  showNow: boolean;
   sim: SimResult | null;
   owner: (team: string) => string | undefined;
   onOpen: (team: string) => void;
 }
 
 /** "On the clock": the projected #1 pick, plus the rest of the top five. */
-export function Hero({ picks, current, sim, owner, onOpen }: Props) {
+export function Hero({ picks, current, showNow, sim, owner, onOpen }: Props) {
   const top = picks[0];
   const t = TEAM[top.team];
   const own = owner(top.team);
@@ -33,9 +34,17 @@ export function Hero({ picks, current, sim, owner, onOpen }: Props) {
             <div className="clock-city">{t.name.replace(` ${nickname(top.team)}`, '')}</div>
             <div className="clock-name">{nickname(top.team)}</div>
             <div className="clock-rec">
-              <strong>{fmtRec(top.record)}</strong> projected
-              <span className="dot">·</span>
-              {fmtRec(current.record(top.team))} now
+              {showNow ? (
+                <>
+                  <strong>{fmtRec(top.record)}</strong> projected
+                  <span className="dot">·</span>
+                  {fmtRec(current.record(top.team))} now
+                </>
+              ) : (
+                <>
+                  <strong>{fmtRec(top.record)}</strong> record today
+                </>
+              )}
             </div>
           </div>
         </div>
